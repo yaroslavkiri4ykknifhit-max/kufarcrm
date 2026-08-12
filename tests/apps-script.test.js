@@ -44,3 +44,64 @@ test("prevents spreadsheet formula injection", () => {
   assert.equal(context.safeSheetValue_("=IMPORTXML(\"url\")"), "'=IMPORTXML(\"url\")");
   assert.equal(context.safeSheetValue_("Олег"), "Олег");
 });
+
+test("counts only records attached to the selected mailing stage", () => {
+  const records = [
+    { stageId: "stage-a" },
+    { stageId: "stage-b" },
+    { stageId: "stage-a" },
+    { stageId: "" },
+  ];
+  assert.equal(context.countRecordsForStage_(records, "stage-a"), 2);
+  assert.equal(context.countRecordsForStage_(records, "stage-b"), 1);
+});
+
+test("builds a public stage summary with a live contact count", () => {
+  const stage = {
+    id: "stage-a",
+    name: "Рассылка · 12 августа 2026",
+    startedAt: "2026-08-12T09:00:00.000Z",
+    closedAt: "",
+    status: "Активен",
+  };
+  const summary = context.publicStage_(stage, [
+    { stageId: "stage-a" },
+    { stageId: "stage-a" },
+    { stageId: "stage-b" },
+  ]);
+  assert.equal(summary.count, 2);
+  assert.equal(summary.status, "Активен");
+});
+
+test("returns active and most recent closed stage from prefetched data", () => {
+  const records = [{ stageId: "closed" }, { stageId: "active" }];
+  const stages = [
+    { id: "closed", name: "Вчера", status: "Закрыт" },
+    { id: "active", name: "Сегодня", status: "Активен" },
+  ];
+  const result = context.getStageState_(records, stages);
+  assert.equal(result.active.name, "Сегодня");
+  assert.equal(result.active.count, 1);
+  assert.equal(result.lastClosed.name, "Вчера");
+});
+
+test("stores stage linkage in the two trailing lead columns", () => {
+  const row = context.recordToRow_({
+    id: "lead-1",
+    name: "Олег",
+    link: "",
+    phone: "",
+    externalId: "",
+    firstContact: "2026-08-12",
+    status: "Написал",
+    note: "",
+    manager: "Ярослав",
+    createdAt: new Date("2026-08-12T09:00:00.000Z"),
+    updatedAt: new Date("2026-08-12T09:00:00.000Z"),
+    stageId: "stage-1",
+    stageName: "Рассылка · 12 августа 2026",
+  });
+  assert.equal(row.length, 13);
+  assert.equal(row[11], "stage-1");
+  assert.equal(row[12], "Рассылка · 12 августа 2026");
+});

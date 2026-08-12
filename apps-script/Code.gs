@@ -11,6 +11,7 @@
 
 const CRM_CONFIG = Object.freeze({
   SHEET_NAME: "Лиды",
+  STAGE_SHEET_NAME: "Этапы",
   SPREADSHEET_PROPERTY: "KUFAR_CRM_SPREADSHEET_ID",
   MAX_RESULTS: 25,
   MAX_CELL_LENGTH: 5000,
@@ -28,6 +29,18 @@ const CRM_HEADERS = Object.freeze([
   "Менеджер",
   "Создано",
   "Обновлено",
+  "Этап ID",
+  "Этап",
+]);
+
+const LEGACY_CRM_HEADERS = Object.freeze(CRM_HEADERS.slice(0, 11));
+
+const STAGE_HEADERS = Object.freeze([
+  "ID",
+  "Название",
+  "Начат",
+  "Завершён",
+  "Статус",
 ]);
 
 const CRM_STATUSES = Object.freeze([
@@ -103,12 +116,16 @@ function setup() {
   ensureHeaders_(sheet);
   backfillSystemFields_(sheet);
   formatSheet_(sheet);
+  const stageSheet = getOrCreateStageSheet_(spreadsheet);
+  ensureStageHeaders_(stageSheet);
+  formatStageSheet_(stageSheet);
 
   SpreadsheetApp.flush();
   return {
     ok: true,
     spreadsheetId: spreadsheet.getId(),
     sheetName: sheet.getName(),
+    stageSheetName: stageSheet.getName(),
     message: "Kufar CRM готова. Теперь разверните скрипт как Web App.",
   };
 }
@@ -121,6 +138,8 @@ function repairData() {
   const sheet = getDataSheet_();
   const updatedRows = backfillSystemFields_(sheet);
   formatSheet_(sheet);
+  const stageSheet = getStageSheet_();
+  formatStageSheet_(stageSheet);
   SpreadsheetApp.flush();
   return { ok: true, updatedRows: updatedRows };
 }
@@ -144,8 +163,24 @@ function doPost(event) {
       const records = readRecords_();
       return jsonResponse_({
         ok: true,
-        data: { records: records.length, timestamp: new Date().toISOString() },
+        data: {
+          records: records.length,
+          stageState: getStageState_(records),
+          timestamp: new Date().toISOString(),
+        },
       });
+    }
+
+    if (action === "stage") {
+      return jsonResponse_({ ok: true, data: getStageState_() });
+    }
+
+    if (action === "startstage") {
+      return jsonResponse_(startStage_());
+    }
+
+    if (action === "closestage") {
+      return jsonResponse_(closeStage_(request.id));
     }
 
     if (action === "search") {
@@ -216,10 +251,24 @@ function getOrCreateSheet_(spreadsheet) {
   );
 }
 
+function getOrCreateStageSheet_(spreadsheet) {
+  return (
+    spreadsheet.getSheetByName(CRM_CONFIG.STAGE_SHEET_NAME) ||
+    spreadsheet.insertSheet(CRM_CONFIG.STAGE_SHEET_NAME)
+  );
+}
+
 function getDataSheet_() {
   const spreadsheet = openSpreadsheet_();
   const sheet = getOrCreateSheet_(spreadsheet);
   ensureHeaders_(sheet);
+  return sheet;
+}
+
+function getStageSheet_() {
+  const spreadsheet = openSpreadsheet_();
+  const sheet = getOrCreateStageSheet_(spreadsheet);
+  ensureStageHeaders_(sheet);
   return sheet;
 }
 
@@ -233,11 +282,41 @@ function ensureHeaders_(sheet) {
     .getRange(1, 1, 1, CRM_HEADERS.length)
     .getDisplayValues()[0]
     .map(String);
-  const valid = CRM_HEADERS.every((header, index) => existing[index] === header);
-
-  if (!valid) {
+  const legacyValid = LEGACY_CRM_HEADERS.every(
+    (header, index) => existing[index] === header,
+  );
+  if (!legacyValid) {
     throw new Error(
       `У листа «${CRM_CONFIG.SHEET_NAME}» неверные колонки. Сверьте первую строку с SETUP.md.`,
+    );
+  }
+
+  CRM_HEADERS.forEach((header, index) => {
+    if (existing[index] === header) return;
+    if (index >= LEGACY_CRM_HEADERS.length && !existing[index]) {
+      sheet.getRange(1, index + 1).setValue(header);
+      return;
+    }
+    throw new Error(
+      `У листа «${CRM_CONFIG.SHEET_NAME}» неверная колонка ${index + 1}. Ожидается «${header}».`,
+    );
+  });
+}
+
+function ensureStageHeaders_(sheet) {
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, STAGE_HEADERS.length).setValues([STAGE_HEADERS.slice()]);
+    return;
+  }
+
+  const existing = sheet
+    .getRange(1, 1, 1, STAGE_HEADERS.length)
+    .getDisplayValues()[0]
+    .map(String);
+  const valid = STAGE_HEADERS.every((header, index) => existing[index] === header);
+  if (!valid) {
+    throw new Error(
+      `У листа «${CRM_CONFIG.STAGE_SHEET_NAME}» неверные колонки. Запустите setup() повторно.`,
     );
   }
 }
@@ -251,7 +330,7 @@ function formatSheet_(sheet) {
     .setFontWeight("bold")
     .setHorizontalAlignment("left");
 
-  const widths = [190, 210, 300, 150, 145, 170, 140, 320, 150, 175, 175];
+  const widths = [190, 210, 300, 150, 145, 170, 140, 320, 150, 175, 175, 190, 210];
   widths.forEach((width, index) => sheet.setColumnWidth(index + 1, width));
   sheet.setRowHeight(1, 34);
 
@@ -270,6 +349,24 @@ function formatSheet_(sheet) {
   if (!sheet.getFilter()) {
     sheet.getRange(1, 1, sheet.getMaxRows(), CRM_HEADERS.length).createFilter();
   }
+}
+
+function formatStageSheet_(sheet) {
+  sheet.setFrozenRows(1);
+  sheet
+    .getRange(1, 1, 1, STAGE_HEADERS.length)
+    .setBackground("#16835a")
+    .setFontColor("#ffffff")
+    .setFontWeight("bold")
+    .setHorizontalAlignment("left");
+
+  const widths = [190, 240, 175, 175, 120];
+  widths.forEach((width, index) => sheet.setColumnWidth(index + 1, width));
+  sheet.setRowHeight(1, 34);
+
+  const availableRows = Math.max(sheet.getMaxRows() - 1, 1);
+  sheet.getRange(2, 3, availableRows, 2).setNumberFormat("dd.mm.yyyy hh:mm");
+  sheet.getRange(2, 1, availableRows, STAGE_HEADERS.length).setVerticalAlignment("top");
 }
 
 function backfillSystemFields_(sheet) {
@@ -317,6 +414,183 @@ function readRecords_() {
     .filter((record) => record.id || record.name || record.link || record.phone || record.externalId);
 }
 
+function readStages_() {
+  const sheet = getStageSheet_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+
+  return sheet
+    .getRange(2, 1, lastRow - 1, STAGE_HEADERS.length)
+    .getValues()
+    .map((row, index) => stageFromRow_(row, index + 2))
+    .filter((stage) => stage.id && stage.name);
+}
+
+function stageFromRow_(row, rowNumber) {
+  return {
+    id: cleanString_(row[0], 200),
+    name: cleanString_(row[1], 500),
+    startedAt: formatTimestampIso_(row[2]),
+    closedAt: formatTimestampIso_(row[3]),
+    status: cleanString_(row[4], 100),
+    _row: rowNumber,
+  };
+}
+
+function countRecordsForStage_(records, stageId) {
+  if (!stageId) return 0;
+  return records.filter((record) => record.stageId === stageId).length;
+}
+
+function publicStage_(stage, records) {
+  if (!stage) return null;
+  return {
+    id: stage.id,
+    name: stage.name,
+    startedAt: stage.startedAt,
+    closedAt: stage.closedAt,
+    status: stage.status,
+    count: countRecordsForStage_(records, stage.id),
+  };
+}
+
+function getStageState_(prefetchedRecords, prefetchedStages) {
+  const records = prefetchedRecords || readRecords_();
+  const stages = prefetchedStages || readStages_();
+  const active = stages
+    .slice()
+    .reverse()
+    .find((stage) => stage.status === "Активен");
+  const lastClosed = stages
+    .slice()
+    .reverse()
+    .find((stage) => stage.status === "Закрыт");
+
+  return {
+    active: publicStage_(active, records),
+    lastClosed: publicStage_(lastClosed, records),
+  };
+}
+
+function defaultStageName_(date, stages) {
+  const months = [
+    "января",
+    "февраля",
+    "марта",
+    "апреля",
+    "мая",
+    "июня",
+    "июля",
+    "августа",
+    "сентября",
+    "октября",
+    "ноября",
+    "декабря",
+  ];
+  const timezone = Session.getScriptTimeZone();
+  const day = Number(Utilities.formatDate(date, timezone, "d"));
+  const month = Number(Utilities.formatDate(date, timezone, "M"));
+  const year = Utilities.formatDate(date, timezone, "yyyy");
+  const dateKey = Utilities.formatDate(date, timezone, "yyyy-MM-dd");
+  const stagesToday = stages.filter((stage) => {
+    if (!stage.startedAt) return false;
+    return Utilities.formatDate(new Date(stage.startedAt), timezone, "yyyy-MM-dd") === dateKey;
+  }).length;
+  const suffix = stagesToday ? ` · ${stagesToday + 1}` : "";
+  return `Рассылка · ${day} ${months[month - 1]} ${year}${suffix}`;
+}
+
+function startStage_() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+
+  try {
+    const stages = readStages_();
+    const existing = stages.find((stage) => stage.status === "Активен");
+    const records = readRecords_();
+    if (existing) {
+      return {
+        ok: false,
+        error: {
+          code: "STAGE_ACTIVE",
+          message: "Этап уже начат.",
+          stageState: getStageState_(records, stages),
+        },
+      };
+    }
+
+    const now = new Date();
+    const stage = {
+      id: Utilities.getUuid(),
+      name: defaultStageName_(now, stages),
+      startedAt: now,
+      closedAt: "",
+      status: "Активен",
+    };
+    const sheet = getStageSheet_();
+    sheet.appendRow([
+      safeSheetValue_(stage.id),
+      safeSheetValue_(stage.name),
+      stage.startedAt,
+      "",
+      stage.status,
+    ]);
+    SpreadsheetApp.flush();
+
+    stages.push(stage);
+    return { ok: true, data: getStageState_(records, stages) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function closeStage_(rawId) {
+  const id = cleanString_(rawId, 200);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+
+  try {
+    const stages = readStages_();
+    const active = stages
+      .slice()
+      .reverse()
+      .find((stage) => stage.status === "Активен");
+    if (!active) {
+      return {
+        ok: false,
+        error: { code: "NO_ACTIVE_STAGE", message: "Активного этапа уже нет." },
+      };
+    }
+    if (id && active.id !== id) {
+      return {
+        ok: false,
+        error: {
+          code: "STAGE_CHANGED",
+          message: "Текущий этап изменился. Обновите страницу и повторите действие.",
+        },
+      };
+    }
+
+    const closedAt = new Date();
+    const sheet = getStageSheet_();
+    sheet.getRange(active._row, 4, 1, 2).setValues([[closedAt, "Закрыт"]]);
+    SpreadsheetApp.flush();
+
+    active.closedAt = closedAt.toISOString();
+    active.status = "Закрыт";
+    const records = readRecords_();
+    return {
+      ok: true,
+      data: {
+        closed: publicStage_(active, records),
+        stageState: getStageState_(records, stages),
+      },
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function recordFromRow_(row, rowNumber) {
   return {
     id: cleanString_(row[0], 200),
@@ -330,6 +604,8 @@ function recordFromRow_(row, rowNumber) {
     manager: cleanString_(row[8], 300),
     createdAt: formatTimestampIso_(row[9]),
     updatedAt: formatTimestampIso_(row[10]),
+    stageId: cleanString_(row[11], 200),
+    stageName: cleanString_(row[12], 500),
     _row: rowNumber,
   };
 }
@@ -347,6 +623,8 @@ function publicRecord_(record) {
     manager: record.manager,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
+    stageId: record.stageId,
+    stageName: record.stageName,
   };
 }
 
@@ -471,7 +749,23 @@ function createRecord_(input) {
   lock.waitLock(20000);
 
   try {
-    const duplicates = findExactDuplicates_(candidate, "");
+    const records = readRecords_();
+    const stages = readStages_();
+    const activeStage = stages
+      .slice()
+      .reverse()
+      .find((stage) => stage.status === "Активен");
+    if (!activeStage) {
+      return {
+        ok: false,
+        error: {
+          code: "NO_ACTIVE_STAGE",
+          message: "Сначала начните новый этап рассылки.",
+        },
+      };
+    }
+
+    const duplicates = findExactDuplicates_(candidate, "", records);
     if (duplicates.length) return duplicateResponse_(duplicates);
 
     const now = new Date();
@@ -487,6 +781,8 @@ function createRecord_(input) {
       manager: candidate.manager,
       createdAt: now,
       updatedAt: now,
+      stageId: activeStage.id,
+      stageName: activeStage.name,
     };
 
     const sheet = getDataSheet_();
@@ -494,7 +790,14 @@ function createRecord_(input) {
     sheet.getRange(rowNumber, 1, 1, CRM_HEADERS.length).setValues([recordToRow_(record)]);
     SpreadsheetApp.flush();
 
-    return { ok: true, data: { record: publicRecord_(record) } };
+    records.push(record);
+    return {
+      ok: true,
+      data: {
+        record: publicRecord_(record),
+        stageState: getStageState_(records, stages),
+      },
+    };
   } finally {
     lock.releaseLock();
   }
@@ -538,6 +841,8 @@ function updateRecord_(rawId, input) {
       manager: candidate.manager,
       createdAt: existing.createdAt ? new Date(existing.createdAt) : new Date(),
       updatedAt: new Date(),
+      stageId: existing.stageId,
+      stageName: existing.stageName,
     };
 
     const sheet = getDataSheet_();
@@ -634,6 +939,8 @@ function recordToRow_(record) {
     safeSheetValue_(record.manager),
     record.createdAt instanceof Date ? record.createdAt : new Date(record.createdAt),
     record.updatedAt instanceof Date ? record.updatedAt : new Date(record.updatedAt),
+    safeSheetValue_(record.stageId),
+    safeSheetValue_(record.stageName),
   ];
 }
 

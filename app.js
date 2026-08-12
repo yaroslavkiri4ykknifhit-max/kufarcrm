@@ -19,6 +19,8 @@
     lastQuery: "",
     lastResponse: null,
     editingRecord: null,
+    stageState: null,
+    stageBusy: false,
     busy: false,
   };
 
@@ -27,8 +29,15 @@
     addPanelText: document.querySelector("#addPanelText"),
     addPanelTitle: document.querySelector("#addPanelTitle"),
     cancelModalButton: document.querySelector("#cancelModalButton"),
+    cancelCloseStageButton: document.querySelector("#cancelCloseStageButton"),
     clearSearchButton: document.querySelector("#clearSearchButton"),
+    closeStageButton: document.querySelector("#closeStageButton"),
+    closeStageCount: document.querySelector("#closeStageCount"),
+    closeStageCountLabel: document.querySelector("#closeStageCountLabel"),
+    closeStageError: document.querySelector("#closeStageError"),
+    closeStageModal: document.querySelector("#closeStageModal"),
     closeModalButton: document.querySelector("#closeModalButton"),
+    confirmCloseStageButton: document.querySelector("#confirmCloseStageButton"),
     connectionPill: document.querySelector("#connectionPill"),
     connectionText: document.querySelector("#connectionText"),
     errorMessage: document.querySelector("#errorMessage"),
@@ -39,6 +48,7 @@
     exactSection: document.querySelector("#exactSection"),
     formError: document.querySelector("#formError"),
     loadingState: document.querySelector("#loadingState"),
+    dismissCloseStageButton: document.querySelector("#dismissCloseStageButton"),
     modalEyebrow: document.querySelector("#modalEyebrow"),
     modalTitle: document.querySelector("#modalTitle"),
     noResults: document.querySelector("#noResults"),
@@ -66,6 +76,14 @@
     similarCount: document.querySelector("#similarCount"),
     similarResults: document.querySelector("#similarResults"),
     similarSection: document.querySelector("#similarSection"),
+    stageCount: document.querySelector("#stageCount"),
+    stageCountLabel: document.querySelector("#stageCountLabel"),
+    stageDescription: document.querySelector("#stageDescription"),
+    stageLabel: document.querySelector("#stageLabel"),
+    stageName: document.querySelector("#stageName"),
+    stageTracker: document.querySelector("#stageTracker"),
+    startStageButton: document.querySelector("#startStageButton"),
+    startStageText: document.querySelector("#startStageText"),
     toastRegion: document.querySelector("#toastRegion"),
     welcomeState: document.querySelector("#welcomeState"),
   };
@@ -92,6 +110,13 @@
     state.busy = isBusy;
     elements.searchButton.disabled = isBusy;
     elements.saveRecordButton.disabled = isBusy;
+  }
+
+  function setStageBusy(isBusy) {
+    state.stageBusy = isBusy;
+    elements.startStageButton.disabled = isBusy;
+    elements.closeStageButton.disabled = isBusy;
+    elements.confirmCloseStageButton.disabled = isBusy;
   }
 
   function showError(title, message) {
@@ -173,6 +198,159 @@
       month: "short",
       year: "numeric",
     }).format(date);
+  }
+
+  function formatDateTime(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return new Intl.DateTimeFormat("ru-RU", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(date);
+  }
+
+  function contactWord(count) {
+    return pluralize(count, ["контакт", "контакта", "контактов"]);
+  }
+
+  function renderStageUnavailable(message) {
+    state.stageState = null;
+    elements.stageTracker.dataset.state = "unavailable";
+    elements.stageLabel.textContent = "Этап рассылки";
+    elements.stageName.textContent = "Этапы пока недоступны";
+    elements.stageDescription.textContent = message || "Обновите Google Apps Script до новой версии";
+    elements.stageCount.textContent = "—";
+    elements.stageCountLabel.textContent = "нет данных";
+    elements.startStageButton.hidden = true;
+    elements.closeStageButton.hidden = true;
+  }
+
+  function renderStageState(stageState) {
+    if (!stageState || typeof stageState !== "object") {
+      renderStageUnavailable();
+      return;
+    }
+
+    state.stageState = stageState;
+    const active = stageState.active;
+    const lastClosed = stageState.lastClosed;
+
+    if (active) {
+      const count = Number(active.count) || 0;
+      elements.stageTracker.dataset.state = "active";
+      elements.stageLabel.textContent = "Текущий этап";
+      elements.stageName.textContent = active.name || "Рассылка";
+      elements.stageDescription.textContent = active.startedAt
+        ? `Начат ${formatDateTime(active.startedAt)}`
+        : "Этап идёт";
+      elements.stageCount.textContent = count;
+      elements.stageCountLabel.textContent = `${contactWord(count)} за этап`;
+      elements.startStageButton.hidden = true;
+      elements.closeStageButton.hidden = false;
+      return;
+    }
+
+    elements.stageTracker.dataset.state = "idle";
+    elements.stageLabel.textContent = "Рассылки";
+    elements.startStageButton.hidden = false;
+    elements.closeStageButton.hidden = true;
+
+    if (lastClosed) {
+      const count = Number(lastClosed.count) || 0;
+      elements.stageName.textContent = "Последний этап закрыт";
+      elements.stageDescription.textContent = `${lastClosed.name} · итог сохранён`;
+      elements.stageCount.textContent = count;
+      elements.stageCountLabel.textContent = `${contactWord(count)} в итоге`;
+    } else {
+      elements.stageName.textContent = "Этап не начат";
+      elements.stageDescription.textContent = "Начните новый день рассылок, чтобы считать контакты";
+      elements.stageCount.textContent = "0";
+      elements.stageCountLabel.textContent = "контактов за этап";
+    }
+  }
+
+  async function refreshStageState(options = {}) {
+    if (!isConfigured || state.stageBusy) return;
+    try {
+      const response = await apiRequest({ action: "stage" });
+      if (!response?.ok) throw new Error(response?.error?.message || "Этап не загружен.");
+      renderStageState(response.data);
+    } catch (error) {
+      if (!options.silent) renderStageUnavailable(humanizeError(error));
+    }
+  }
+
+  async function startStage() {
+    setStageBusy(true);
+    elements.startStageText.textContent = "Начинаем…";
+    try {
+      const response = await apiRequest({ action: "startStage" });
+      if (!response?.ok) {
+        if (response?.error?.stageState) renderStageState(response.error.stageState);
+        throw new Error(response?.error?.message || "Не удалось начать этап.");
+      }
+      renderStageState(response.data);
+      showToast("Новый этап рассылки начат. Счётчик обнулён.", "success");
+    } catch (error) {
+      showToast(humanizeError(error), "error");
+    } finally {
+      elements.startStageText.textContent = "Начать новый этап";
+      setStageBusy(false);
+    }
+  }
+
+  function openCloseStageModal() {
+    const active = state.stageState?.active;
+    if (!active) {
+      showToast("Активного этапа уже нет.", "error");
+      refreshStageState();
+      return;
+    }
+    const count = Number(active.count) || 0;
+    elements.closeStageCount.textContent = count;
+    elements.closeStageCountLabel.textContent = `${contactWord(count)} добавлено`;
+    elements.closeStageError.hidden = true;
+    elements.closeStageError.textContent = "";
+    elements.closeStageModal.showModal();
+  }
+
+  function dismissCloseStageModal() {
+    if (elements.closeStageModal.open && !state.stageBusy) elements.closeStageModal.close();
+  }
+
+  async function closeStage() {
+    const active = state.stageState?.active;
+    if (!active) {
+      elements.closeStageError.textContent = "Активного этапа уже нет.";
+      elements.closeStageError.hidden = false;
+      return;
+    }
+
+    setStageBusy(true);
+    elements.confirmCloseStageButton.textContent = "Закрываем…";
+    elements.closeStageError.hidden = true;
+    try {
+      const response = await apiRequest({ action: "closeStage", id: active.id });
+      if (!response?.ok) {
+        throw new Error(response?.error?.message || "Не удалось закрыть этап.");
+      }
+      elements.closeStageModal.close();
+      renderStageState(response.data?.stageState);
+      const closedCount = Number(response.data?.closed?.count) || 0;
+      showToast(
+        `Этап закрыт: ${closedCount} ${contactWord(closedCount)}. Итог сохранён.`,
+        "success",
+      );
+    } catch (error) {
+      elements.closeStageError.textContent = humanizeError(error);
+      elements.closeStageError.hidden = false;
+    } finally {
+      elements.confirmCloseStageButton.textContent = "Закрыть этап";
+      setStageBusy(false);
+    }
   }
 
   function safeLink(value) {
@@ -261,6 +439,7 @@
       meta.append(createMetaChip(`Первый контакт: ${formatDate(result.firstContact)}`));
     }
     if (result.manager) meta.append(createMetaChip(`Менеджер: ${result.manager}`));
+    if (result.stageName) meta.append(createMetaChip(`Этап: ${result.stageName}`));
 
     const note = fragment.querySelector(".record-card__note");
     if (result.note) {
@@ -371,6 +550,11 @@
   }
 
   function openCreateModal() {
+    if (!state.stageState?.active) {
+      showToast("Сначала начните новый этап рассылки.", "error");
+      elements.stageTracker.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     resetRecordForm();
     prefillFromQuery(state.lastQuery || elements.searchInput.value);
     elements.modalEyebrow.textContent = "Новая запись";
@@ -463,8 +647,13 @@
             ])}. Закройте форму и проверьте результаты поиска.`,
           );
         }
+        if (response?.error?.code === "NO_ACTIVE_STAGE") {
+          renderStageState({ active: null, lastClosed: state.stageState?.lastClosed || null });
+        }
         throw new Error(response?.error?.message || "Не удалось сохранить запись.");
       }
+
+      if (response.data?.stageState) renderStageState(response.data.stageState);
 
       try {
         if (record.manager) localStorage.setItem("kufar-crm-manager", record.manager);
@@ -504,8 +693,14 @@
       const response = await apiRequest({ action: "ping" });
       if (!response?.ok) throw new Error("API unavailable");
       setConnection("online", "База подключена");
+      if (response.data?.stageState) {
+        renderStageState(response.data.stageState);
+      } else {
+        renderStageUnavailable("Нужно обновить развёртывание Google Apps Script");
+      }
     } catch (_error) {
       setConnection("offline", "Нет связи");
+      renderStageUnavailable("Нет связи с общей базой");
     }
   }
 
@@ -528,6 +723,11 @@
   });
 
   elements.retryButton.addEventListener("click", () => performSearch(state.lastQuery));
+  elements.startStageButton.addEventListener("click", startStage);
+  elements.closeStageButton.addEventListener("click", openCloseStageModal);
+  elements.dismissCloseStageButton.addEventListener("click", dismissCloseStageModal);
+  elements.cancelCloseStageButton.addEventListener("click", dismissCloseStageModal);
+  elements.confirmCloseStageButton.addEventListener("click", closeStage);
   elements.openCreateButton.addEventListener("click", openCreateModal);
   elements.closeModalButton.addEventListener("click", closeRecordModal);
   elements.cancelModalButton.addEventListener("click", closeRecordModal);
@@ -540,6 +740,19 @@
   elements.recordModal.addEventListener("cancel", (event) => {
     if (state.busy) event.preventDefault();
   });
+
+  elements.closeStageModal.addEventListener("click", (event) => {
+    if (event.target === elements.closeStageModal) dismissCloseStageModal();
+  });
+
+  elements.closeStageModal.addEventListener("cancel", (event) => {
+    if (state.stageBusy) event.preventDefault();
+  });
+
+  window.addEventListener("focus", () => refreshStageState({ silent: true }));
+  window.setInterval(() => {
+    if (!document.hidden) refreshStageState({ silent: true });
+  }, 30000);
 
   resetRecordForm();
   setView("welcome");
