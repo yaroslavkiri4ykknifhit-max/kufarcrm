@@ -183,41 +183,104 @@
     return { chars, sourceIndices };
   }
 
-  function getLcsCandidateIndices(queryChars, candidateChars) {
-    const query = queryChars.slice(0, 160);
-    const candidate = candidateChars.slice(0, 240);
-    if (!query.length || !candidate.length) return [];
+  function tokenizeWithMap(value) {
+    const tokens = [];
+    let currentToken = null;
 
-    const table = Array.from({ length: query.length + 1 }, () =>
-      new Uint16Array(candidate.length + 1),
+    Array.from(asString(value)).forEach((character, index) => {
+      const normalizedCharacters = Array.from(fold(character)).filter((item) =>
+        /^[\p{L}\p{N}]$/u.test(item),
+      );
+
+      if (!normalizedCharacters.length) {
+        if (currentToken) tokens.push(currentToken);
+        currentToken = null;
+        return;
+      }
+
+      if (!currentToken) currentToken = { chars: [], sourceIndices: [] };
+      normalizedCharacters.forEach((normalizedCharacter) => {
+        currentToken.chars.push(normalizedCharacter);
+        currentToken.sourceIndices.push(index);
+      });
+    });
+
+    if (currentToken) tokens.push(currentToken);
+    return tokens;
+  }
+
+  function commonPrefixLength(left, right) {
+    const limit = Math.min(left.length, right.length);
+    let length = 0;
+    while (length < limit && left[length] === right[length]) length += 1;
+    return length;
+  }
+
+  function isUsefulPrefix(prefixLength, queryLength, candidateLength) {
+    const shorterLength = Math.min(queryLength, candidateLength);
+    const requiredLength = shorterLength <= 3 ? Math.min(2, shorterLength) : 3;
+    return prefixLength >= requiredLength;
+  }
+
+  function getPrefixSourceIndices(
+    query,
+    candidate,
+    normalizedQuery,
+    normalizedCandidate,
+  ) {
+    const matched = new Set();
+    const wholePrefixLength = commonPrefixLength(
+      normalizedQuery.chars,
+      normalizedCandidate.chars,
     );
 
-    for (let i = 1; i <= query.length; i += 1) {
-      for (let j = 1; j <= candidate.length; j += 1) {
-        table[i][j] =
-          query[i - 1] === candidate[j - 1]
-            ? table[i - 1][j - 1] + 1
-            : Math.max(table[i - 1][j], table[i][j - 1]);
-      }
+    if (
+      isUsefulPrefix(
+        wholePrefixLength,
+        normalizedQuery.chars.length,
+        normalizedCandidate.chars.length,
+      )
+    ) {
+      normalizedCandidate.sourceIndices
+        .slice(0, wholePrefixLength)
+        .forEach((index) => matched.add(index));
     }
 
-    const indices = [];
-    let i = query.length;
-    let j = candidate.length;
+    const queryTokens = tokenizeWithMap(query);
+    const candidateTokens = tokenizeWithMap(candidate);
+    let candidateCursor = 0;
 
-    while (i > 0 && j > 0) {
-      if (query[i - 1] === candidate[j - 1]) {
-        indices.push(j - 1);
-        i -= 1;
-        j -= 1;
-      } else if (table[i - 1][j] > table[i][j - 1]) {
-        i -= 1;
-      } else {
-        j -= 1;
+    queryTokens.forEach((queryToken) => {
+      let bestCandidateIndex = -1;
+      let bestPrefixLength = 0;
+      let bestRatio = 0;
+
+      for (let index = candidateCursor; index < candidateTokens.length; index += 1) {
+        const candidateToken = candidateTokens[index];
+        const prefixLength = commonPrefixLength(queryToken.chars, candidateToken.chars);
+        if (
+          !isUsefulPrefix(prefixLength, queryToken.chars.length, candidateToken.chars.length)
+        ) {
+          continue;
+        }
+
+        const ratio =
+          prefixLength / Math.min(queryToken.chars.length, candidateToken.chars.length);
+        if (ratio > bestRatio || (ratio === bestRatio && prefixLength > bestPrefixLength)) {
+          bestCandidateIndex = index;
+          bestPrefixLength = prefixLength;
+          bestRatio = ratio;
+        }
       }
-    }
 
-    return indices.reverse();
+      if (bestCandidateIndex < 0) return;
+      candidateTokens[bestCandidateIndex].sourceIndices
+        .slice(0, bestPrefixLength)
+        .forEach((index) => matched.add(index));
+      candidateCursor = bestCandidateIndex + 1;
+    });
+
+    return matched;
   }
 
   function matchingSourceIndices(query, candidate) {
@@ -244,11 +307,12 @@
       return new Set(normalizedCandidate.sourceIndices);
     }
 
-    const lcsIndices = getLcsCandidateIndices(
-      normalizedQuery.chars,
-      normalizedCandidate.chars,
+    return getPrefixSourceIndices(
+      query,
+      candidate,
+      normalizedQuery,
+      normalizedCandidate,
     );
-    return new Set(lcsIndices.map((index) => normalizedCandidate.sourceIndices[index]));
   }
 
   function highlightHtml(query, candidate) {

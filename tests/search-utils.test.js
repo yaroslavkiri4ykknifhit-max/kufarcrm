@@ -39,3 +39,24 @@ test("highlights matching characters while escaping unsafe HTML", () => {
   assert.doesNotMatch(highlighted, /<script>/);
   assert.match(highlighted, /&lt;script&gt;/);
 });
+
+test("highlights a coherent prefix instead of scattered middle letters", () => {
+  assert.equal(
+    search.highlightHtml("Олег Макаревич", "Олежка Мебель"),
+    "<mark>Оле</mark>жка Мебель",
+  );
+});
+
+test("highlights matching beginnings for each corresponding word", () => {
+  assert.equal(
+    search.highlightHtml("ИП Макаревич", "ИП Макаревечь"),
+    "<mark>ИП</mark> <mark>Макарев</mark>ечь",
+  );
+});
+
+test("still highlights exact compact matches with different separators", () => {
+  assert.equal(
+    search.highlightHtml('ООО "ГрандбизнесГродно"', "ООО Грандбизнес Гродно"),
+    "<mark>ООО</mark> <mark>Грандбизнес</mark> <mark>Гродно</mark>",
+  );
+});
