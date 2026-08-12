@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Kufar CRM — быстрая проверка контактов и защита от повторных сообщений."
+    />
+    <meta name="theme-color" content="#f4f7fb" />
+    <title>Kufar CRM — антидубль</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="config.js"></script>
+    <script src="search-utils.js"></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar" aria-label="Шапка приложения">
+        <a class="brand" href="./" aria-label="Kufar CRM — на главную">
+          <span class="brand__mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" role="img">
+              <path d="M7.5 3.5v17M17.5 4.5 9.5 12l8 7.5" />
+            </svg>
+          </span>
+          <span>
+            <strong>Kufar CRM</strong>
+            <small>антидубль контактов</small>
+          </span>
+        </a>
+
+        <div class="connection-pill" id="connectionPill" data-state="checking">
+          <span class="connection-pill__dot" aria-hidden="true"></span>
+          <span id="connectionText">Проверяем базу…</span>
+        </div>
+      </header>
+
+      <main>
+        <section class="hero" aria-labelledby="pageTitle">
+          <div class="eyebrow">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m21 21-4.35-4.35m2.35-5.15A7.5 7.5 0 1 1 4 11.5a7.5 7.5 0 0 1 15 0Z" />
+            </svg>
+            Проверка перед сообщением
+          </div>
+          <h1 id="pageTitle">Уже писали этому человеку?</h1>
+          <p>
+            Введите имя, название, ссылку на объявление, телефон или ID.
+            Сначала найдём точные совпадения, затем покажем похожие.
+          </p>
+
+          <form class="search-box" id="searchForm" novalidate>
+            <label class="sr-only" for="searchInput">Данные для проверки</label>
+            <div class="search-box__field">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m21 21-4.35-4.35m2.35-5.15A7.5 7.5 0 1 1 4 11.5a7.5 7.5 0 0 1 15 0Z" />
+              </svg>
+              <input
+                id="searchInput"
+                name="query"
+                type="search"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Например: Олег, +375 29…, kufar.by/item/…"
+                aria-describedby="searchHint"
+              />
+              <button class="clear-button" id="clearSearchButton" type="button" hidden aria-label="Очистить поиск">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m6 6 12 12M18 6 6 18" />
+                </svg>
+              </button>
+            </div>
+            <button class="button button--primary search-box__submit" id="searchButton" type="submit">
+              <span>Поиск</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </button>
+          </form>
+          <p class="search-hint" id="searchHint">Можно вставить данные как есть — пробелы, регистр и формат телефона не важны.</p>
+        </section>
+
+        <section class="workspace" id="workspace" aria-live="polite">
+          <div class="empty-state" id="welcomeState">
+            <div class="empty-state__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z" />
+                <path d="M12 8v4m0 4h.01" />
+              </svg>
+            </div>
+            <h2>Начните с поиска</h2>
+            <p>Так вы не отправите повторное сообщение одному и тому же контакту.</p>
+          </div>
+
+          <div class="loading-state" id="loadingState" hidden>
+            <div class="spinner" aria-hidden="true"></div>
+            <strong>Проверяем базу</strong>
+            <span>Сравниваем точные и похожие значения…</span>
+          </div>
+
+          <div id="resultsState" hidden>
+            <div class="result-summary" id="resultSummary"></div>
+
+            <div class="result-section" id="exactSection" hidden>
+              <div class="section-heading">
+                <div>
+                  <span class="section-heading__label section-heading__label--danger">Точное совпадение</span>
+                  <h2>Этому контакту уже писали</h2>
+                </div>
+                <span class="result-count" id="exactCount"></span>
+              </div>
+              <div class="result-list" id="exactResults"></div>
+            </div>
+
+            <div class="result-section" id="similarSection" hidden>
+              <div class="section-heading">
+                <div>
+                  <span class="section-heading__label section-heading__label--warning">Похожие записи</span>
+                  <h2>Проверьте перед добавлением</h2>
+                </div>
+                <span class="result-count" id="similarCount"></span>
+              </div>
+              <div class="result-list" id="similarResults"></div>
+            </div>
+
+            <div class="no-results" id="noResults" hidden>
+              <div class="no-results__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="M20 11a8 8 0 1 1-3.1-6.3" />
+                  <path d="m8.5 11.5 2.3 2.3L21 3.5" />
+                </svg>
+              </div>
+              <div>
+                <span class="section-heading__label section-heading__label--success">Совпадений нет</span>
+                <h2>Можно добавить новый контакт</h2>
+                <p>Точных и достаточно похожих записей в базе не найдено.</p>
+              </div>
+            </div>
+
+            <div class="add-panel" id="addPanel" hidden>
+              <div>
+                <strong id="addPanelTitle">Новый контакт</strong>
+                <span id="addPanelText">Зафиксируйте сообщение, чтобы команда не написала повторно.</span>
+              </div>
+              <button class="button button--primary" id="openCreateButton" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                Добавить как написанного
+              </button>
+            </div>
+          </div>
+
+          <div class="error-state" id="errorState" hidden>
+            <div class="error-state__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M10.3 3.8 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z" />
+                <path d="M12 9v4m0 4h.01" />
+              </svg>
+            </div>
+            <div>
+              <h2 id="errorTitle">Не удалось выполнить поиск</h2>
+              <p id="errorMessage"></p>
+              <button class="button button--secondary" id="retryButton" type="button">Попробовать ещё раз</button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer>
+        <span>Одна общая база для всей команды</span>
+        <span class="footer-dot" aria-hidden="true"></span>
+        <span>Google Sheets</span>
+      </footer>
+    </div>
+
+    <dialog class="modal" id="recordModal" aria-labelledby="modalTitle">
+      <form class="modal__card" id="recordForm" method="dialog" novalidate>
+        <div class="modal__header">
+          <div>
+            <span class="eyebrow eyebrow--small" id="modalEyebrow">Новая запись</span>
+            <h2 id="modalTitle">Добавить контакт</h2>
+          </div>
+          <button class="icon-button" id="closeModalButton" type="button" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+
+        <input id="recordId" name="id" type="hidden" />
+
+        <div class="form-grid">
+          <label class="field field--wide">
+            <span>Имя или название</span>
+            <input id="recordName" name="name" autocomplete="organization" placeholder="Например: Олег / ИП Макаревич" />
+          </label>
+
+          <label class="field field--wide">
+            <span>Ссылка на профиль или объявление</span>
+            <input id="recordLink" name="link" inputmode="url" autocomplete="url" placeholder="https://www.kufar.by/…" />
+          </label>
+
+          <label class="field">
+            <span>Телефон</span>
+            <input id="recordPhone" name="phone" inputmode="tel" autocomplete="tel" placeholder="+375 29 000-00-00" />
+          </label>
+
+          <label class="field">
+            <span>ID / артикул</span>
+            <input id="recordExternalId" name="externalId" autocomplete="off" placeholder="ID объявления" />
+          </label>
+
+          <label class="field">
+            <span>Дата первого контакта</span>
+            <input id="recordFirstContact" name="firstContact" type="date" required />
+          </label>
+
+          <label class="field">
+            <span>Статус</span>
+            <select id="recordStatus" name="status" required>
+              <option value="Написал">Написал</option>
+              <option value="Не ответил">Не ответил</option>
+              <option value="Ответил">Ответил</option>
+              <option value="Заинтересован">Заинтересован</option>
+              <option value="Отказ">Отказ</option>
+              <option value="Другое">Другое</option>
+            </select>
+          </label>
+
+          <label class="field field--wide">
+            <span>Менеджер</span>
+            <input id="recordManager" name="manager" autocomplete="name" placeholder="Кто написал" />
+          </label>
+
+          <label class="field field--wide">
+            <span>Заметка</span>
+            <textarea id="recordNote" name="note" rows="3" placeholder="Короткий контекст или результат общения"></textarea>
+          </label>
+        </div>
+
+        <p class="form-error" id="formError" role="alert" hidden></p>
+
+        <div class="modal__actions">
+          <button class="button button--ghost" id="cancelModalButton" type="button">Отмена</button>
+          <button class="button button--primary" id="saveRecordButton" type="submit">
+            <span id="saveRecordText">Добавить как написанного</span>
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
+
+    <template id="recordCardTemplate">
+      <article class="record-card">
+        <div class="record-card__top">
+          <div class="record-card__identity">
+            <div class="record-avatar" aria-hidden="true"></div>
+            <div>
+              <h3 class="record-card__title"></h3>
+              <p class="record-card__match"></p>
+            </div>
+          </div>
+          <div class="score-badge">
+            <strong></strong>
+            <span>схожесть</span>
+          </div>
+        </div>
+        <div class="record-card__data"></div>
+        <div class="record-card__meta"></div>
+        <div class="record-card__note" hidden></div>
+        <div class="record-card__actions">
+          <button class="button button--small button--secondary edit-record-button" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m4 20 4.2-1L19 8.2a2.1 2.1 0 0 0-3-3L5.2 16 4 20Z" />
+              <path d="m14.5 6.5 3 3" />
+            </svg>
+            Изменить
+          </button>
+        </div>
+      </article>
+    </template>
+  </body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "kufar-crm-antiduplicate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kufar CRM anti-duplicate checker backed by Google Sheets",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check app.js && node --check search-utils.js && node --check - < apps-script/Code.gs && node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
