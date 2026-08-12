@@ -171,12 +171,166 @@ svg {
   box-shadow: 0 0 0 4px rgba(196, 60, 79, 0.11);
 }
 
+.stage-tracker {
+  position: sticky;
+  top: 12px;
+  z-index: 20;
+  min-height: 84px;
+  padding: 13px 14px 13px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(180px, auto);
+  align-items: center;
+  gap: 24px;
+  border: 1px solid rgba(39, 110, 241, 0.2);
+  border-radius: 19px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 12px 35px rgba(29, 47, 79, 0.12);
+  backdrop-filter: blur(14px);
+}
+
+.stage-tracker[data-state="active"] {
+  border-color: rgba(22, 131, 90, 0.22);
+}
+
+.stage-tracker[data-state="idle"] {
+  border-color: var(--line-strong);
+}
+
+.stage-tracker[data-state="unavailable"] {
+  border-color: rgba(196, 60, 79, 0.16);
+}
+
+.stage-tracker__status {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.stage-tracker__icon {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  color: var(--blue);
+  background: var(--blue-soft);
+}
+
+.stage-tracker[data-state="active"] .stage-tracker__icon {
+  color: var(--green);
+  background: var(--green-soft);
+}
+
+.stage-tracker[data-state="active"] .stage-tracker__icon::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  margin: -35px 0 0 35px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #20a673;
+}
+
+.stage-tracker__icon svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.stage-tracker__copy {
+  min-width: 0;
+}
+
+.stage-tracker__copy > * {
+  display: block;
+}
+
+.stage-tracker__label {
+  margin-bottom: 3px;
+  color: var(--blue);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.stage-tracker[data-state="active"] .stage-tracker__label {
+  color: var(--green);
+}
+
+.stage-tracker__copy strong {
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-tracker__copy > span:last-child {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-tracker__progress {
+  min-width: 128px;
+  padding: 3px 24px;
+  border-right: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  text-align: center;
+}
+
+.stage-tracker__progress strong,
+.stage-tracker__progress span {
+  display: block;
+}
+
+.stage-tracker__progress strong {
+  color: var(--blue);
+  font-size: 30px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.stage-tracker[data-state="active"] .stage-tracker__progress strong {
+  color: var(--green);
+}
+
+.stage-tracker__progress span {
+  margin-top: 4px;
+  color: var(--ink-muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.stage-tracker__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.stage-tracker__actions .button {
+  width: 100%;
+}
+
 main {
   flex: 1;
 }
 
 .hero {
-  padding: 74px 0 48px;
+  padding: 64px 0 48px;
   text-align: center;
 }
 
@@ -964,6 +1118,52 @@ footer {
   border-top: 1px solid var(--line);
 }
 
+.modal--compact {
+  width: min(500px, calc(100% - 32px));
+}
+
+.modal__description {
+  margin: 16px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.stage-finish-summary {
+  margin-top: 22px;
+  padding: 22px;
+  border: 1px solid rgba(39, 110, 241, 0.14);
+  border-radius: 16px;
+  background: var(--blue-soft);
+  text-align: center;
+}
+
+.stage-finish-summary > * {
+  display: block;
+}
+
+.stage-finish-summary span {
+  color: #5172a9;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.stage-finish-summary strong {
+  margin-top: 7px;
+  color: var(--blue);
+  font-size: 46px;
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+
+.stage-finish-summary small {
+  margin-top: 6px;
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+
 .toast-region {
   position: fixed;
   right: 22px;
@@ -1046,8 +1246,65 @@ footer {
     white-space: nowrap;
   }
 
+  .stage-tracker {
+    top: 7px;
+    min-height: 77px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 11px;
+    padding: 11px;
+    border-radius: 16px;
+  }
+
+  .stage-tracker__icon {
+    width: 39px;
+    height: 39px;
+    border-radius: 11px;
+  }
+
+  .stage-tracker__progress {
+    min-width: 76px;
+    padding: 2px 10px 2px 14px;
+    border-right: 0;
+  }
+
+  .stage-tracker__progress strong {
+    font-size: 27px;
+  }
+
+  .stage-tracker__progress span {
+    max-width: 68px;
+    margin-right: auto;
+    margin-left: auto;
+    line-height: 1.25;
+  }
+
+  .stage-tracker__actions {
+    grid-column: 1 / -1;
+  }
+
+  .stage-tracker__actions .button {
+    min-height: 39px;
+  }
+
+  .stage-tracker[data-state="active"] .stage-tracker__actions {
+    position: absolute;
+    right: 98px;
+    bottom: 11px;
+    width: auto;
+  }
+
+  .stage-tracker[data-state="active"] .stage-tracker__actions .button {
+    min-height: 28px;
+    padding: 0 10px;
+    font-size: 10px;
+  }
+
+  .stage-tracker[data-state="active"] .stage-tracker__copy > span:last-child {
+    padding-right: 86px;
+  }
+
   .hero {
-    padding: 52px 0 34px;
+    padding: 45px 0 34px;
   }
 
   .hero h1 {
